@@ -27,6 +27,14 @@ let active = COMPANIES[0].id;
 let updateReady = ''; // version downloaded and waiting for a restart
 let pendingLink = ''; // a tel: or talktrack: link that arrived before the app was ready
 const failed = {}; // company id -> true while its tab shows the offline screen
+// Notifications without glitches: a tab's unread number jumps around while it loads (saved list first,
+// then fresh from the server), so ignore changes for a few seconds after each load, wait for the number
+// to settle, and replace that company's last notification instead of stacking new ones.
+const quietUntil = {}; // company id -> time before which count changes are only recorded
+const notified = {}; // company id -> unread number at the last check
+const settleTimers = {};
+const lastNote = {};
+let badgeTimer = null;
 
 const cfgPath = () => path.join(app.getPath('userData'), 'settings.json');
 function loadCfg() { try { return JSON.parse(fs.readFileSync(cfgPath(), 'utf8')); } catch { return {}; } }
@@ -60,10 +68,13 @@ function sendState() {
 
 // Unread number on the taskbar icon: the tab bar draws the red badge and sends it back as an image.
 function updateBadge() {
-  if (!win) return;
-  const n = total();
-  if (!n) { win.setOverlayIcon(null, ''); return; }
-  win.webContents.send('draw-badge', n);
+  clearTimeout(badgeTimer);
+  badgeTimer = setTimeout(() => {
+    if (!win) return;
+    const n = total();
+    if (!n) { win.setOverlayIcon(null, ''); return; }
+    win.webContents.send('draw-badge', n);
+  }, 800); // wait for both tabs to settle so the number doesn't flicker
 }
 
 function selectTab(id) {
@@ -158,6 +169,22 @@ function retry(c) {
   views[c.id].webContents.loadURL(c.url).catch(() => {});
 }
 
+// Runs once a tab's unread number has stayed the same for 1.5 s.
+function settled(c) {
+  const n = counts[c.id] || 0;
+  const before = notified[c.id] ?? n;
+  notified[c.id] = n;
+  if (Date.now() < (quietUntil[c.id] || 0)) return; // still loading: take the number as the starting point
+  if (n <= before || win.isFocused()) return;
+  win.flashFrame(true);
+  if (!Notification.isSupported()) return;
+  try { lastNote[c.id]?.close(); } catch {}
+  const note = new Notification({ title: `TalkTrack · ${c.name}`, body: n === 1 ? '1 new item waiting' : `${n} new items waiting`, icon: ICON });
+  note.on('click', () => { selectTab(c.id); showWin(); });
+  note.show();
+  lastNote[c.id] = note;
+}
+
 function makeView(c) {
   const v = new WebContentsView({
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, backgroundThrottling: false },
@@ -173,29 +200,26 @@ function makeView(c) {
   wc.on('render-process-gone', () => setTimeout(() => retry(c), 1500));
   wc.on('context-menu', (e, p) => contextMenu(wc, p));
   // Links to other sites (FMCSA, etc.) open in the normal browser.
+  // Pictures and attachments people text you (TalkTrack's own /m/ links) open in a small TalkTrack window.
   wc.setWindowOpenHandler(({ url }) => {
-    if (!ours(url)) shell.openExternal(url);
-    return { action: 'deny' };
+    if (!ours(url)) { shell.openExternal(url); return { action: 'deny' }; }
+    return {
+      action: 'allow',
+      overrideBrowserWindowOptions: { width: 900, height: 720, title: 'TalkTrack', icon: ICON, autoHideMenuBar: true, backgroundColor: '#111827', webPreferences: { contextIsolation: true } },
+    };
   });
   wc.on('will-navigate', (e, url) => {
     if (!ours(url) && !url.startsWith('file:')) { e.preventDefault(); shell.openExternal(url); }
   });
-  // "(3) TalkTrack" in the page title = 3 unread: show it on the tab and flash the taskbar.
+  // "(3) TalkTrack" in the page title = 3 unread: show it on the tab, the taskbar badge and as a notification.
+  wc.on('did-start-loading', () => { quietUntil[c.id] = Date.now() + 15000; });
   wc.on('page-title-updated', (e, title) => {
     const m = /^\((\d+)\)/.exec(title);
-    const n = m ? Number(m[1]) : 0;
-    if (n > (counts[c.id] || 0) && !win.isFocused()) {
-      win.flashFrame(true);
-      // Windows notification for new texts, calls or voicemail (click opens that company's tab).
-      if (Notification.isSupported()) {
-        const note = new Notification({ title: `TalkTrack · ${c.name}`, body: `${n} new ${n === 1 ? 'item' : 'items'} waiting`, icon: ICON });
-        note.on('click', () => { selectTab(c.id); showWin(); });
-        note.show();
-      }
-    }
-    counts[c.id] = n;
+    counts[c.id] = m ? Number(m[1]) : 0;
     sendState();
     updateBadge();
+    clearTimeout(settleTimers[c.id]);
+    settleTimers[c.id] = setTimeout(() => settled(c), 1500);
   });
   views[c.id] = v;
   win.contentView.addChildView(v);
