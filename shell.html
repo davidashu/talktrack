@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'" />
+<title>TalkTrack</title>
+<style>
+  html,body{margin:0;height:44px;overflow:hidden;background:#ffffff;font-family:"Segoe UI",Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+  .bar{height:43px;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid #e8eaee}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;color:#111827;margin-right:10px}
+  .brand img{width:22px;height:22px;border-radius:6px}
+  .tab{display:flex;align-items:center;gap:8px;border:1px solid transparent;background:none;border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;font-weight:600;color:#4b5563;cursor:pointer}
+  .tab:hover{background:#f3f4f6;color:#111827}
+  .tab.on{background:#e6f4f2;color:#0b5d57;border-color:#bfe3de}
+  .n{background:#ef4444;color:#fff;font-size:11px;font-weight:700;border-radius:999px;min-width:18px;height:18px;padding:0 5px;display:inline-grid;place-items:center}
+</style>
+</head>
+<body>
+  <div class="bar"><span class="brand"><img src="assets/icon.png" alt="" />TalkTrack</span><span id="tabs" style="display:flex;gap:6px"></span></div>
+  <script>
+    const box = document.getElementById('tabs');
+    window.talktrack.onState((s) => {
+      box.textContent = '';
+      for (const t of s.tabs) {
+        const b = document.createElement('button');
+        b.className = 'tab' + (t.id === s.active ? ' on' : '');
+        b.textContent = t.name;
+        if (t.count) { const n = document.createElement('span'); n.className = 'n'; n.textContent = t.count; b.append(n); }
+        b.onclick = () => window.talktrack.selectTab(t.id);
+        box.append(b);
+      }
+    });
+    // Red unread badge for the taskbar icon.
+    window.talktrack.onDrawBadge((n) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 32;
+      const x = c.getContext('2d');
+      x.fillStyle = '#ef4444';
+      x.beginPath(); x.arc(16, 16, 15, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#ffffff';
+      x.font = `bold ${n > 9 ? 15 : 19}px Segoe UI, Arial, sans-serif`;
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText(n > 99 ? '99+' : String(n), 16, 17);
+      window.talktrack.sendBadge(c.toDataURL('image/png'));
+    });
+  </script>
+</body>
+</html>

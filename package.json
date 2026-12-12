@@ -1,0 +1,64 @@
+{
+  "name": "talktrack-desktop",
+  "productName": "TalkTrack",
+  "version": "1.0.0",
+  "description": "TalkTrack for Windows: calls, texts and leads",
+  "author": "TalkTrack",
+  "main": "main.js",
+  "scripts": {
+    "start": "node scripts/make-icon.js && electron .",
+    "dist": "node scripts/make-icon.js && electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "sharp": "^0.33.5"
+  },
+  "build": {
+    "appId": "com.talktrack.desktop",
+    "productName": "TalkTrack",
+    "files": [
+      "main.js",
+      "preload.js",
+      "shell-preload.js",
+      "shell.html",
+      "offline.html",
+      "assets/**"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png",
+      "artifactName": "TalkTrack-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "TalkTrack",
+      "runAfterFinish": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "davidashu",
+        "repo": "talktrack"
+      }
+    ],
+    "protocols": [
+      {
+        "name": "TalkTrack link",
+        "schemes": [
+          "talktrack"
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  }
+}

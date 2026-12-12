@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+<title>TalkTrack</title>
+<style>
+  html,body{margin:0;height:100%;background:#f5f6f8;font-family:"Segoe UI",Inter,system-ui,sans-serif;color:#111827}
+  .wrap{height:100%;display:grid;place-items:center;padding:24px;box-sizing:border-box}
+  .card{background:#fff;border:1px solid #e8eaee;border-radius:20px;padding:36px 32px;max-width:380px;text-align:center;box-shadow:0 1px 3px rgba(16,24,40,.06)}
+  img{width:56px;height:56px;border-radius:14px}
+  h1{font-size:19px;margin:16px 0 6px}
+  p{color:#6b7280;margin:0 0 18px;line-height:1.5;font-size:14px}
+  button{border:0;background:#0f766e;color:#fff;border-radius:999px;padding:10px 20px;font:inherit;font-weight:600;cursor:pointer}
+  button:hover{background:#0b5d57}
+  small{display:block;margin-top:14px;color:#9ca3af;font-size:12px}
+</style>
+</head>
+<body>
+  <div class="wrap"><div class="card">
+    <img src="assets/icon.png" alt="" />
+    <h1 id="title">Can't reach TalkTrack</h1>
+    <p>Check the internet connection. TalkTrack tries again by itself, or you can try now.</p>
+    <button id="retry" type="button">Try again</button>
+    <small id="why"></small>
+  </div></div>
+  <script>
+    const q = new URLSearchParams(location.search);
+    if (q.get('name')) document.getElementById('title').textContent = `Can't reach ${q.get('name')}`;
+    if (q.get('why')) document.getElementById('why').textContent = q.get('why');
+  </script>
+</body>
+</html>
