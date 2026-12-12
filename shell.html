@@ -12,14 +12,21 @@
   .tab{display:flex;align-items:center;gap:8px;border:1px solid transparent;background:none;border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;font-weight:600;color:#4b5563;cursor:pointer}
   .tab:hover{background:#f3f4f6;color:#111827}
   .tab.on{background:#e6f4f2;color:#0b5d57;border-color:#bfe3de}
+  .ver{margin-left:auto;border:0;background:none;font:inherit;font-size:12px;color:#9ca3af;cursor:pointer;padding:6px 10px;border-radius:999px}
+  .ver:hover{background:#f3f4f6;color:#111827}
+  .ver.ready{background:#e6f4f2;color:#0b5d57;font-weight:600}
   .n{background:#ef4444;color:#fff;font-size:11px;font-weight:700;border-radius:999px;min-width:18px;height:18px;padding:0 5px;display:inline-grid;place-items:center}
 </style>
 </head>
 <body>
-  <div class="bar"><span class="brand"><img src="assets/icon.png" alt="" />TalkTrack</span><span id="tabs" style="display:flex;gap:6px"></span></div>
+  <div class="bar"><span class="brand"><img src="assets/icon.png" alt="" />TalkTrack</span><span id="tabs" style="display:flex;gap:6px"></span><button class="ver" id="ver" title="About TalkTrack"></button></div>
   <script>
     const box = document.getElementById('tabs');
+    const ver = document.getElementById('ver');
+    ver.onclick = () => window.talktrack.about();
     window.talktrack.onState((s) => {
+      ver.textContent = s.updateReady ? `Update ready (${s.updateReady})` : `v${s.version}`;
+      ver.classList.toggle('ready', !!s.updateReady);
       box.textContent = '';
       for (const t of s.tabs) {
         const b = document.createElement('button');

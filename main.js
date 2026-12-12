@@ -1,7 +1,7 @@
 // TalkTrack for Windows: both companies open side by side as tabs, each signed in and
 // connected at the same time, with a tray icon, start with Windows, and the window
 // popping up on the right tab when a call comes in.
-const { app, BrowserWindow, WebContentsView, Tray, Menu, nativeImage, session, shell, ipcMain, Notification, powerMonitor, clipboard } = require('electron');
+const { app, BrowserWindow, WebContentsView, Tray, Menu, nativeImage, session, shell, ipcMain, Notification, powerMonitor, clipboard, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
@@ -25,6 +25,8 @@ const views = {}; // company id -> WebContentsView
 const counts = {}; // company id -> unread count
 let active = COMPANIES[0].id;
 let updateReady = ''; // version downloaded and waiting for a restart
+let updateStatus = 'Not checked yet'; // shown in About
+let manualCheck = false; // the person pressed "Check for updates": tell them the result
 let pendingLink = ''; // a tel: or talktrack: link that arrived before the app was ready
 const failed = {}; // company id -> true while its tab shows the offline screen
 // Notifications without glitches: a tab's unread number jumps around while it loads (saved list first,
@@ -61,7 +63,7 @@ function layout() {
 
 function sendState() {
   if (!win) return;
-  win.webContents.send('state', { active, tabs: COMPANIES.map((c) => ({ id: c.id, name: c.name, count: counts[c.id] || 0 })) });
+  win.webContents.send('state', { active, version: app.getVersion(), updateReady, tabs: COMPANIES.map((c) => ({ id: c.id, name: c.name, count: counts[c.id] || 0 })) });
   const n = total();
   if (tray) tray.setToolTip(n ? `TalkTrack: ${n} new` : 'TalkTrack');
 }
@@ -101,6 +103,8 @@ function buildMenu() {
     { type: 'separator' },
     { label: 'Start with Windows', type: 'checkbox', checked: cfg.autostart !== false, click: (item) => { cfg.autostart = item.checked; saveCfg(); applyAutostart(); } },
     { label: 'Reload both', click: () => COMPANIES.forEach((c) => views[c.id].webContents.reload()) },
+    { label: 'Check for updates', click: () => checkNow() },
+    { label: `About TalkTrack (version ${app.getVersion()})`, click: () => showAbout() },
     ...(updateReady ? [{ label: `Restart to update (${updateReady})`, click: () => { quitting = true; autoUpdater.quitAndInstall(true, true); } }] : []),
     { type: 'separator' },
     { label: 'Quit TalkTrack', click: () => { quitting = true; app.quit(); } },
@@ -255,20 +259,72 @@ function createWindow() {
 }
 
 // Updates: check when TalkTrack starts and every 4 hours, download in the background,
-// and install the next time TalkTrack restarts (or right away from the tray menu).
+// and install the next time TalkTrack restarts (or right away from the tray menu or About).
 function setupUpdates() {
-  if (!app.isPackaged) return;
+  if (!app.isPackaged) { updateStatus = 'Updates only run in the installed app'; return; }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('update-downloaded', (info) => {
-    updateReady = info.version;
-    tray.setContextMenu(buildMenu());
-    tray.displayBalloon({ title: 'TalkTrack update ready', content: `Version ${info.version} installs the next time TalkTrack restarts. Or pick "Restart to update" here.` });
+  autoUpdater.on('checking-for-update', () => { updateStatus = 'Checking for updates…'; });
+  autoUpdater.on('update-not-available', () => {
+    updateStatus = `Up to date (checked ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})`;
+    if (manualCheck) { manualCheck = false; info('You have the newest version', `TalkTrack ${app.getVersion()} is the newest version.`); }
   });
-  autoUpdater.on('error', () => {}); // offline or GitHub busy: try again at the next check
+  autoUpdater.on('update-available', (i) => {
+    updateStatus = `Downloading version ${i.version}…`;
+    if (manualCheck) { manualCheck = false; info('Update found', `Version ${i.version} is downloading now. TalkTrack tells you when it's ready to install.`); }
+  });
+  autoUpdater.on('download-progress', (p) => { updateStatus = `Downloading update… ${Math.round(p.percent || 0)}%`; });
+  autoUpdater.on('update-downloaded', (i) => {
+    updateReady = i.version;
+    updateStatus = `Version ${i.version} is ready: restart TalkTrack to install it`;
+    tray.setContextMenu(buildMenu());
+    sendState();
+    tray.displayBalloon({ title: 'TalkTrack update ready', content: `Version ${i.version} installs the next time TalkTrack restarts. Or pick "Restart to update" here.` });
+  });
+  autoUpdater.on('error', () => {
+    updateStatus = "Couldn't check for updates (no internet?). Trying again later.";
+    if (manualCheck) { manualCheck = false; info("Couldn't check for updates", 'Check the internet connection and try again.'); }
+  });
   const check = () => autoUpdater.checkForUpdates().catch(() => {});
   check();
   setInterval(check, 4 * 60 * 60 * 1000);
+}
+
+// Dialogs sit on top of the TalkTrack window when it's open, or on their own when it's in the tray.
+const withWin = (opts) => (win && win.isVisible() ? [win, opts] : [opts]);
+
+function info(message, detail) {
+  dialog.showMessageBox(...withWin({ type: 'info', title: 'TalkTrack', message, detail, buttons: ['OK'], icon: nativeImage.createFromPath(ICON) })).catch(() => {});
+}
+
+function checkNow() {
+  if (!app.isPackaged) { info('Updates', 'Updates only run in the installed app.'); return; }
+  if (updateReady) { showAbout(); return; }
+  manualCheck = true;
+  autoUpdater.checkForUpdates().catch(() => {});
+}
+
+// About TalkTrack: version, update status, and buttons to check or install.
+async function showAbout() {
+  const buttons = updateReady ? ['Restart and update', 'Close'] : ['Check for updates', 'Close'];
+  const { response } = await dialog.showMessageBox(...withWin({
+    type: 'info',
+    title: 'About TalkTrack',
+    message: `TalkTrack for Windows\nVersion ${app.getVersion()}`,
+    detail: [
+      `Updates: ${updateStatus}`,
+      `Companies: ${COMPANIES.map((c) => c.name).join(', ')}`,
+      `Built on Electron ${process.versions.electron} (Chrome ${process.versions.chrome})`,
+      `Settings and sign-ins are kept in ${app.getPath('userData')}`,
+    ].join('\n'),
+    buttons,
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+    icon: nativeImage.createFromPath(ICON),
+  }));
+  if (response !== 0) return;
+  if (updateReady) { quitting = true; autoUpdater.quitAndInstall(true, true); } else checkNow();
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -340,6 +396,7 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     ipcMain.on('select-tab', (e, id) => selectTab(id));
+    ipcMain.on('about', () => showAbout());
     // Incoming call on either company: bring the window up on that company's tab.
     ipcMain.on('incoming-call', (e) => {
       const c = COMPANIES.find((x) => views[x.id].webContents === e.sender);
