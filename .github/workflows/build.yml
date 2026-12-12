@@ -1,0 +1,33 @@
+name: Build Windows app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm version 1.1.${{ github.run_number }} --no-git-tag-version
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TalkTrack-Setup
+          path: |
+            dist/*.exe
+            dist/latest.yml
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.${{ github.run_number }}
+          name: TalkTrack 1.1.${{ github.run_number }}
+          make_latest: true
+          files: |
+            dist/*.exe
+            dist/*.exe.blockmap
+            dist/latest.yml
